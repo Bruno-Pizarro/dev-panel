@@ -152,4 +152,19 @@ describe('story points del plugin Agile', () => {
     clearRedmineCache();
     expect((await fetchIssue(config, '99001', fetcher, 1000)).storyPoints).toBe(5);
   });
+
+  it('vuelve a consultar un ticket guardado sin SP cuando vence, aunque no haya cambiado de versión', async () => {
+    const raw = { ...RAW, id: 31748, subject: 'Gestor de Materiales', updated_on: '2026-11-30T13:52:05Z' };
+    let points: number | null = null;
+    const fetcher = async (url: string) => ({ ok: true, status: 200, json: async () => (url.includes('agile_data') ? { agile_data: { story_points: points } } : { issue: raw }) });
+    const read = async (now: number) => {
+      clearRedmineCache();
+      return (await fetchIssue(config, '31748', fetcher, now)).storyPoints;
+    };
+    const start = 1_000_000_000_000;
+    expect(await read(start)).toBeNull();
+    points = 21;
+    expect(await read(start + 60_000)).toBeNull();
+    expect(await read(start + 7 * 60 * 60 * 1000)).toBe(21);
+  });
 });

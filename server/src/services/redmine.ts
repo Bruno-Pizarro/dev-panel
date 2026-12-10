@@ -116,6 +116,8 @@ export const mapIssue = (raw: RawIssue, baseUrl: string, closedStatuses: Set<str
 interface SpCacheEntry {
   updatedOn: string;
   sp: number | null;
+  /** Última vez que se consultó (ms). Falta en las entradas guardadas antes de que existiera. */
+  checkedAt?: number;
 }
 const spCacheFile = () => join(paths.data, 'sp-cache.json');
 const loadSpCache = (): Record<string, SpCacheEntry> => {
@@ -126,17 +128,31 @@ const loadSpCache = (): Record<string, SpCacheEntry> => {
   }
 };
 const SP_PARALLEL = 4;
+// El plugin Agile no cambia el `updated_on` del ticket al cargar los SP: lo guardado también se vence por tiempo.
+const SP_EMPTY_TTL_MS = 6 * 60 * 60 * 1000;
+const SP_VALUE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Tope de revisiones por vencimiento en cada pasada, para no inundar Redmine. */
+export const SP_MAX_RECHECKS = 12;
 
 /**
  * Los story points no vienen en `/issues.json`: los guarda el plugin Agile y salen de `/issues/<id>/agile_data.json`.
- * Se piden una sola vez por ticket y versión (`updated_on`): mientras el ticket no cambie, se reutiliza lo guardado.
+ * Se piden cuando cambia la versión del ticket (`updated_on`) y, además, cuando lo guardado vence (antes los vacíos primero,
+ * porque un ticket estimado después de la primera consulta quedaba "sin SP" para siempre).
  * Si el endpoint no existe o falla, queda el valor del título "[N SP]" (si lo hay).
  */
-export const applyStoryPoints = async (issues: RedmineIssue[], credentials: Credentials, fetcher: JsonFetcher): Promise<void> => {
+export const applyStoryPoints = async (issues: RedmineIssue[], credentials: Credentials, fetcher: JsonFetcher, now = Date.now()): Promise<void> => {
   const cache = loadSpCache();
-  const pending = issues.filter((issue) => cache[String(issue.id)]?.updatedOn !== issue.updatedOn);
+  const outdated = issues.filter((issue) => cache[String(issue.id)]?.updatedOn !== issue.updatedOn);
+  const checkedAt = (issue: RedmineIssue) => cache[String(issue.id)]?.checkedAt ?? 0;
+  const expired = issues
+    .filter((issue) => {
+      const entry = cache[String(issue.id)];
+      return entry?.updatedOn === issue.updatedOn && now - checkedAt(issue) >= (entry.sp === null ? SP_EMPTY_TTL_MS : SP_VALUE_TTL_MS);
+    })
+    .sort((a, b) => checkedAt(a) - checkedAt(b) || b.updatedOn.localeCompare(a.updatedOn))
+    .slice(0, SP_MAX_RECHECKS);
   let changed = false;
-  const queue = [...pending];
+  const queue = [...outdated, ...expired];
   await Promise.all(
     Array.from({ length: SP_PARALLEL }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
@@ -146,7 +162,7 @@ export const applyStoryPoints = async (issues: RedmineIssue[], credentials: Cred
           const body = (await response.json()) as { agile_data?: { story_points?: unknown } };
           const value = body.agile_data?.story_points;
           if (body.agile_data === undefined) continue;
-          cache[String(next.id)] = { updatedOn: next.updatedOn, sp: typeof value === 'number' ? value : null };
+          cache[String(next.id)] = { updatedOn: next.updatedOn, sp: typeof value === 'number' ? value : null, checkedAt: now };
           changed = true;
         } catch {
           /* sin dato: se usa el del título */
@@ -246,7 +262,7 @@ export const fetchIssue = async (config: DevPanelConfig, id: string, fetcher: Fe
   const body = (await response.json()) as { issue?: RawIssue };
   if (!body.issue) throw new RedmineError('Respuesta inesperada de Redmine', 502);
   const issue = mapIssue(body.issue, credentials.baseUrl);
-  await applyStoryPoints([issue], credentials, fetcher as unknown as JsonFetcher);
+  await applyStoryPoints([issue], credentials, fetcher as unknown as JsonFetcher, now);
   cache.set(`${credentials.baseUrl}#${id}`, { at: now, issue });
   return issue;
 };
