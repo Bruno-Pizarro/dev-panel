@@ -5,12 +5,14 @@ import { BallToy } from './BallToy';
 import { BasketToy } from './BasketToy';
 import { CradleToy } from './CradleToy';
 import { JuggleToy } from './JuggleToy';
+import { ShipToy } from './ShipToy';
 
 const TOYS: { id: string; label: string; emoji: string; Toy: ComponentType<{ onClose: () => void }> }[] = [
   { id: 'ball', label: 'Pelota', emoji: '🎾', Toy: BallToy },
   { id: 'basket', label: 'Papelito al cesto', emoji: '🗑️', Toy: BasketToy },
   { id: 'juggle', label: 'Jueguitos', emoji: '⚽', Toy: JuggleToy },
   { id: 'cradle', label: 'Péndulo', emoji: '⚪', Toy: CradleToy },
+  { id: 'ship', label: 'Nave destructora', emoji: '🚀', Toy: ShipToy },
 ];
 
 /**
@@ -64,7 +66,7 @@ export const ToyBox = ({ agentsRunning }: { agentsRunning: number }) => {
           )}
           {toy && !open && <toy.Toy key={toy.id} onClose={close} />}
           {finished && (
-            <button type="button" onClick={() => setFinished(false)} className="fixed left-1/2 top-4 z-50 -translate-x-1/2 rounded-full border border-accent bg-surface px-4 py-2 text-sm font-medium text-accent shadow-xl">Terminó un agente de Claude</button>
+            <button type="button" onClick={() => setFinished(false)} className="fixed left-1/2 top-16 z-[200] -translate-x-1/2 rounded-full border border-accent bg-surface px-4 py-2 text-sm font-medium text-accent shadow-xl">Terminó un agente de Claude</button>
           )}
         </>,
         document.body,
