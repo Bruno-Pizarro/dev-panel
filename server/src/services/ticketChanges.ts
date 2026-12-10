@@ -219,12 +219,22 @@ const workingFiles = async (git: ReturnType<typeof gitIn>, pathspec: string[] = 
   return [...tracked, ...untracked];
 };
 
+/**
+ * Carpeta del repo para un ticket: si trabaja en paralelo (`wt`: <proyectos>/_wt/<ticket>/<repo>) es esa; si no, la principal.
+ * Sin esto, la carpeta principal muestra la rama de OTRO ticket como si fueran cambios de este.
+ */
+export const ticketRepoDir = (config: DevPanelConfig, repo: string, ticket = ''): string => {
+  const number = /^\d+/.exec(ticket)?.[0];
+  const parallel = number ? join(config.paths.projects, '_wt', number, repo) : '';
+  return parallel && existsSync(join(parallel, '.git')) ? parallel : join(config.paths.projects, repo);
+};
+
 /** Cambios de la rama de cada repo del ticket (commiteados contra la base y sin commitear), sin los `.env` que administra el panel. Solo lectura. */
-export const readTicketChanges = async (config: DevPanelConfig, repos: string[], runner: Runner = run, viewed: ViewedMap = {}): Promise<RepoChanges[]> =>
+export const readTicketChanges = async (config: DevPanelConfig, repos: string[], runner: Runner = run, viewed: ViewedMap = {}, ticket = ''): Promise<RepoChanges[]> =>
   // Los repos son independientes: se leen a la vez (el resultado conserva el orden del ticket).
   Promise.all(
     repos.map(async (repo): Promise<RepoChanges> => {
-      const repoDir = join(config.paths.projects, repo);
+      const repoDir = ticketRepoDir(config, repo, ticket);
       if (!existsSync(join(repoDir, '.git'))) return { repo, exists: false, branch: null, base: null, commits: [], committed: [], working: [], ignored: [] };
       const git = gitIn(repoDir, runner);
       const managed = config.envProfiles[repo]?.file;
@@ -248,8 +258,8 @@ export const readTicketChanges = async (config: DevPanelConfig, repos: string[],
   );
 
 /** Huella actual de un archivo de los cambios (para guardar la marca de "visto"). Solo vale lo que figura entre los cambios del repo. */
-export const readFileSignature = async (config: DevPanelConfig, repo: string, path: string, scope: ChangeScope, runner: Runner = run): Promise<{ ok: true; signature: string } | { ok: false; status: number; error: string }> => {
-  const repoDir = join(config.paths.projects, repo);
+export const readFileSignature = async (config: DevPanelConfig, repo: string, path: string, scope: ChangeScope, runner: Runner = run, ticket = ''): Promise<{ ok: true; signature: string } | { ok: false; status: number; error: string }> => {
+  const repoDir = ticketRepoDir(config, repo, ticket);
   if (!existsSync(join(repoDir, '.git'))) return { ok: false, status: 404, error: 'El repo no existe en esta máquina' };
   if (!isSafeRelativePath(path)) return { ok: false, status: 400, error: 'Ruta inválida' };
   const git = gitIn(repoDir, runner);
@@ -287,8 +297,8 @@ export const viewedProgress = (repos: RepoChanges[]): ViewedProgress => {
 export type DiffOutcome = { ok: true; value: FileDiff } | { ok: false; status: number; error: string };
 
 /** Diff de un archivo. Solo se atiende una ruta que figure entre los cambios del repo y del alcance pedidos (no se lee cualquier archivo). */
-export const readFileDiff = async (config: DevPanelConfig, repo: string, path: string, scope: ChangeScope, runner: Runner = run): Promise<DiffOutcome> => {
-  const repoDir = join(config.paths.projects, repo);
+export const readFileDiff = async (config: DevPanelConfig, repo: string, path: string, scope: ChangeScope, runner: Runner = run, ticket = ''): Promise<DiffOutcome> => {
+  const repoDir = ticketRepoDir(config, repo, ticket);
   if (!existsSync(join(repoDir, '.git'))) return { ok: false, status: 404, error: 'El repo no existe en esta máquina' };
   if (!isSafeRelativePath(path)) return { ok: false, status: 400, error: 'Ruta inválida' };
   const git = gitIn(repoDir, runner);
@@ -310,8 +320,8 @@ export const readFileDiff = async (config: DevPanelConfig, repo: string, path: s
 const ZERO_BLOB = /^0+$/;
 
 /** Copia de un archivo sin commitear tal como está ahora, para poder mostrar después «lo que cambió desde que lo viste». */
-export const snapshotWorkingFile = (config: DevPanelConfig, repo: string, path: string, signature: string): boolean =>
-  isSafeRelativePath(path) && saveSnapshot(signature, join(config.paths.projects, repo, path));
+export const snapshotWorkingFile = (config: DevPanelConfig, repo: string, path: string, signature: string, ticket = ''): boolean =>
+  isSafeRelativePath(path) && saveSnapshot(signature, join(ticketRepoDir(config, repo, ticket), path));
 
 const noteFullFallback = (full: FileDiff, note: string): FileDiff => ({ ...full, note });
 
@@ -322,10 +332,10 @@ const noteFullFallback = (full: FileDiff, note: string): FileDiff => ({ ...full,
  * Si no se puede reconstruir lo que se vio (la marca es anterior a esta función, el repo limpió el objeto), se muestra el cambio
  * completo y se avisa en `note`.
  */
-export const readFileDiffSince = async (config: DevPanelConfig, repo: string, path: string, scope: ChangeScope, viewedSignature: string, runner: Runner = run): Promise<DiffOutcome> => {
-  const full = await readFileDiff(config, repo, path, scope, runner);
+export const readFileDiffSince = async (config: DevPanelConfig, repo: string, path: string, scope: ChangeScope, viewedSignature: string, runner: Runner = run, ticket = ''): Promise<DiffOutcome> => {
+  const full = await readFileDiff(config, repo, path, scope, runner, ticket);
   if (!full.ok || full.value.truncated) return full;
-  const repoDir = join(config.paths.projects, repo);
+  const repoDir = ticketRepoDir(config, repo, ticket);
   const git = gitIn(repoDir, runner);
   const files = scope === 'committed' ? await committedFiles(git, (await resolveBase(git, config.git.baseBranch, repoDir))!, [`:(literal)${path}`]) : await workingFiles(git, [`:(literal)${path}`]);
   const current = files.find((entry) => entry.path === path)?.signature ?? '';

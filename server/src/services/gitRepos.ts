@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DevPanelConfig } from '../config.js';
 import { run, type Runner } from '../docker.js';
+import { ticketRepoDir } from './ticketChanges.js';
 
 export interface RepoStatus {
   repo: string;
@@ -48,10 +49,10 @@ export const parsePorcelain = (text: string): Array<{ status: string; path: stri
     });
 
 /** Solo lectura: rama actual, distancia a la rama base, cambios sin commitear y último commit. */
-export const readRepoStatus = async (config: DevPanelConfig, runner: Runner = run, only?: string[]): Promise<RepoStatus[]> => {
+export const readRepoStatus = async (config: DevPanelConfig, runner: Runner = run, only?: string[], ticket = ''): Promise<RepoStatus[]> => {
   const result: RepoStatus[] = [];
   for (const repo of only ?? config.repos) {
-    const cwd = join(config.paths.projects, repo);
+    const cwd = ticketRepoDir(config, repo, ticket);
     if (!existsSync(join(cwd, '.git'))) {
       result.push({ repo, exists: false, branch: null, base: null, dirty: [], last: null, lastCommitAt: null, upstream: null, commits: [], stashes: 0, ticket: null });
       continue;
