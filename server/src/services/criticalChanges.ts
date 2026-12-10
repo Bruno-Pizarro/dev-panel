@@ -4,7 +4,7 @@ import type { DevPanelConfig } from '../config.js';
 import { run, type Runner } from '../docker.js';
 import type { ViewedMap } from './changeReview.js';
 import { readMrChanges, readMrFileDiff } from './mrChanges.js';
-import { isSafeRelativePath, readFileDiff, readTicketChanges, type ChangedFile } from './ticketChanges.js';
+import { isSafeRelativePath, readFileDiff, readTicketChanges, ticketRepoDir, type ChangedFile } from './ticketChanges.js';
 import type { TicketMeta } from './tickets.js';
 
 /**
@@ -312,7 +312,7 @@ const poolRun = async <T>(items: T[], worker: (item: T) => Promise<void>): Promi
   await Promise.all(Array.from({ length: CONCURRENCY }, async () => { for (let item = queue.shift(); item !== undefined; item = queue.shift()) await worker(item); }));
 };
 
-const analyze = async (config: DevPanelConfig, targets: Target[], readDiff: (target: Target) => Promise<string | null>, runner: Runner): Promise<{ points: CriticalPoint[]; analyzed: number; skipped: number }> => {
+const analyze = async (config: DevPanelConfig, targets: Target[], readDiff: (target: Target) => Promise<string | null>, runner: Runner, ticket = ''): Promise<{ points: CriticalPoint[]; analyzed: number; skipped: number }> => {
   const rules = activeRules(config);
   const threshold = config.changes.critical.fanOutThreshold;
   const points: CriticalPoint[] = [];
@@ -329,7 +329,7 @@ const analyze = async (config: DevPanelConfig, targets: Target[], readDiff: (tar
       if (diff === null) skipped++;
       // Las reglas usan el nombre del repo; el punto lleva la etiqueta que usa la pantalla (en los MRs, «front !183»).
       found = evaluateFile(rules, repoName(target.repo), target.scope, target.file.path, diff).map((point) => ({ ...point, repo: target.repo }));
-      const repoDir = join(config.paths.projects, repoName(target.repo));
+      const repoDir = ticketRepoDir(config, repoName(target.repo), ticket);
       if (diff !== null && existsSync(join(repoDir, '.git')) && fanOut.count < MAX_FANOUT_FILES) {
         fanOut.count++;
         const users = await countUsers(repoDir, target.file.path, runner).catch(() => 0);
@@ -357,13 +357,13 @@ const disabled = (config: DevPanelConfig): CriticalReport => ({ enabled: false, 
 /** Puntos críticos de los cambios locales de los repos del ticket. */
 export const readLocalCritical = async (config: DevPanelConfig, meta: TicketMeta | null, viewed: ViewedMap = {}, runner: Runner = run): Promise<CriticalReport> => {
   if (!config.changes.critical.enabled) return disabled(config);
-  const repos = await readTicketChanges(config, meta?.repos ?? [], runner, viewed);
+  const repos = await readTicketChanges(config, meta?.repos ?? [], runner, viewed, meta?.ticket);
   const targets: Target[] = repos.flatMap((repo) => [...repo.committed.map((file) => ({ repo: repo.repo, scope: 'committed' as const, file, diffRepo: repo.repo })), ...repo.working.map((file) => ({ repo: repo.repo, scope: 'working' as const, file, diffRepo: repo.repo }))]);
   const result = await analyze(config, targets, async (target) => {
     if (!isSafeRelativePath(target.file.path)) return null;
-    const outcome = await readFileDiff(config, target.diffRepo, target.file.path, target.scope, runner);
+    const outcome = await readFileDiff(config, target.diffRepo, target.file.path, target.scope, runner, meta?.ticket);
     return outcome.ok && !outcome.value.reason ? outcome.value.diff : null;
-  }, runner);
+  }, runner, meta?.ticket);
   return finish(config, meta, result);
 };
 

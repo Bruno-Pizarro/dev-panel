@@ -248,3 +248,31 @@ describe('referencia visual en HTML', () => {
     expect(REFERENCE_CSP).toContain("form-action 'none'");
   });
 });
+
+describe('ticket.json con errores', () => {
+  let dir: string;
+  const ticket = (name: string, content: string) => {
+    mkdirSync(join(dir, name), { recursive: true });
+    writeFileSync(join(dir, name, 'ticket.json'), content);
+    return getTicket(dir, name)!;
+  };
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'dev-panel-meta-'));
+  });
+
+  it('descarta solo el campo inválido, lo nombra y conserva el resto', () => {
+    const detail = ticket('34769-uno', JSON.stringify({ ticket: '34769', estado: 'En desarrollo', tipo: 'hotfix', mrs: [{ iid: 'x' }] }));
+    expect(detail).toMatchObject({ hasMeta: true, estado: 'En desarrollo', mrs: 0 });
+    expect(detail.meta?.tipo).toBeUndefined();
+    expect(detail.metaIssues).toEqual(['tipo: se esperaba "desarrollo" o "revision"', 'mrs.0.iid: tipo no válido (se esperaba number y llegó string)']);
+  });
+
+  it('avisa cuando el archivo no es JSON o no es un objeto', () => {
+    expect(ticket('34769-roto', '{ "ticket": ')).toMatchObject({ hasMeta: false, metaIssues: [expect.stringContaining('JSON válido')] });
+    expect(ticket('34769-lista', '[]')).toMatchObject({ hasMeta: false, metaIssues: [expect.stringContaining('objeto')] });
+  });
+
+  it('no informa nada si el archivo está bien', () => {
+    expect(ticket('34769-bien', '{"ticket":"1"}').metaIssues).toBeUndefined();
+  });
+});

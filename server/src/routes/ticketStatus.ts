@@ -39,7 +39,7 @@ export const registerTicketStatusRoutes = (app: FastifyInstance): void => {
     const loaded = load(reply, request.params.dir);
     if (!loaded) return reply;
     const { config, ticket } = loaded;
-    const repos = withoutManagedEnv(await readRepoStatus(config, undefined, ticket.meta?.repos ?? []), config.envProfiles);
+    const repos = withoutManagedEnv(await readRepoStatus(config, undefined, ticket.meta?.repos ?? [], request.params.dir), config.envProfiles);
     const lastRun = lastRunOf(ticket.meta);
     return {
       baseBranch: config.git.baseBranch,
@@ -52,7 +52,7 @@ export const registerTicketStatusRoutes = (app: FastifyInstance): void => {
   app.get<{ Params: { dir: string } }>('/api/tickets/:dir/changes', async (request, reply) => {
     const loaded = load(reply, request.params.dir);
     if (!loaded) return reply;
-    const repos = await readTicketChanges(loaded.config, loaded.ticket.meta?.repos ?? [], undefined, getViewed(request.params.dir));
+    const repos = await readTicketChanges(loaded.config, loaded.ticket.meta?.repos ?? [], undefined, getViewed(request.params.dir), request.params.dir);
     return { baseBranch: loaded.config.git.baseBranch, repos, progress: viewedProgress(repos) };
   });
 
@@ -71,7 +71,7 @@ export const registerTicketStatusRoutes = (app: FastifyInstance): void => {
     if (!(loaded.ticket.meta?.repos ?? []).includes(repo)) return reply.code(404).send({ error: 'Ese repo no pertenece al ticket' });
     // `since=viewed`: solo lo que cambió desde que se marcó como visto (si no hay marca, el cambio completo).
     const viewedSignature = request.query.since === 'viewed' ? getViewed(request.params.dir)[viewKey(repo, scope as ChangeScope, path)] : undefined;
-    const outcome = viewedSignature ? await readFileDiffSince(loaded.config, repo, path, scope as ChangeScope, viewedSignature) : await readFileDiff(loaded.config, repo, path, scope as ChangeScope);
+    const outcome = viewedSignature ? await readFileDiffSince(loaded.config, repo, path, scope as ChangeScope, viewedSignature, undefined, request.params.dir) : await readFileDiff(loaded.config, repo, path, scope as ChangeScope, undefined, request.params.dir);
     return outcome.ok ? outcome.value : reply.code(outcome.status).send({ error: outcome.error });
   });
 
@@ -85,11 +85,11 @@ export const registerTicketStatusRoutes = (app: FastifyInstance): void => {
     if (!(loaded.ticket.meta?.repos ?? []).includes(repo)) return reply.code(404).send({ error: 'Ese repo no pertenece al ticket' });
     const key = viewKey(repo, scope, path);
     if (!viewed) return { viewed: false, marks: Object.keys(setViewed(request.params.dir, key, null)).length };
-    const signature = await readFileSignature(loaded.config, repo, path, scope);
+    const signature = await readFileSignature(loaded.config, repo, path, scope, undefined, request.params.dir);
     if (!signature.ok) return reply.code(signature.status).send({ error: signature.error });
     setViewed(request.params.dir, key, signature.signature);
     // Una copia de lo que se vio, para poder mostrar después solo lo que cambió (los archivos commiteados ya los guarda git).
-    if (scope === 'working') snapshotWorkingFile(loaded.config, repo, path, signature.signature);
+    if (scope === 'working') snapshotWorkingFile(loaded.config, repo, path, signature.signature, request.params.dir);
     return { viewed: true, signature: signature.signature };
   });
 
@@ -165,14 +165,14 @@ export const registerTicketStatusRoutes = (app: FastifyInstance): void => {
     const loaded = load(reply, request.params.dir);
     if (!loaded) return reply;
     const { config, ticket } = loaded;
-    const repos = withoutManagedEnv(await readRepoStatus(config, undefined, ticket.meta?.repos ?? []), config.envProfiles);
+    const repos = withoutManagedEnv(await readRepoStatus(config, undefined, ticket.meta?.repos ?? [], request.params.dir), config.envProfiles);
     const items = buildShipChecklist({
       meta: ticket.meta,
       docs: ticket.files.docs,
       repos,
       manual: manualProgress(config, request.params.dir, ticket.meta),
       i18n: readI18nCheck(join(config.paths.extra, request.params.dir), config.paths.projects),
-      viewed: viewedProgress(await readTicketChanges(config, ticket.meta?.repos ?? [], undefined, getViewed(request.params.dir))),
+      viewed: viewedProgress(await readTicketChanges(config, ticket.meta?.repos ?? [], undefined, getViewed(request.params.dir), request.params.dir)),
     });
     return { items, summary: summarizeShip(items), lastRun: lastRunOf(ticket.meta) };
   });
@@ -183,7 +183,7 @@ export const registerTicketStatusRoutes = (app: FastifyInstance): void => {
     if (!loaded) return reply;
     const { config, ticket } = loaded;
     const [repos, mrReport, testData] = await Promise.all([
-      readRepoStatus(config, undefined, ticket.meta?.repos ?? []).then((all) => withoutManagedEnv(all, config.envProfiles)),
+      readRepoStatus(config, undefined, ticket.meta?.repos ?? [], request.params.dir).then((all) => withoutManagedEnv(all, config.envProfiles)),
       fetchTicketMrs(config, ticket.meta).catch(() => null),
       readTestDataReport(config, ticket.meta, ticket.ticket).catch(() => null),
     ]);

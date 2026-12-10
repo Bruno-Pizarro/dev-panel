@@ -63,6 +63,8 @@ export interface TicketSummary {
   docs: number;
   images: number;
   hasMeta: boolean;
+  /** Problemas de `ticket.json`: campos descartados o archivo ilegible. */
+  metaIssues?: string[];
   lastTest: { fecha: string | null; resultado: string | null } | null;
   review: string | null;
 }
@@ -91,15 +93,33 @@ const walk = (root: string, dir: string, depth: number, files: string[]): void =
   }
 };
 
-const readMeta = (root: string): TicketMeta | null => {
+/** Describe un campo inválido de forma que se pueda corregir a mano: `tipo: se esperaba "desarrollo" o "revision"`. */
+const describeIssue = (issue: z.ZodIssue): string => {
+  const field = issue.path.join('.');
+  if (issue.code === z.ZodIssueCode.invalid_enum_value) return `${field}: se esperaba ${issue.options.map((option) => `"${option}"`).join(' o ')}`;
+  if (issue.code === z.ZodIssueCode.invalid_type) return issue.received === 'undefined' ? `${field}: falta` : `${field}: tipo no válido (se esperaba ${issue.expected} y llegó ${issue.received})`;
+  return `${field}: valor no válido`;
+};
+
+/**
+ * Lee `ticket.json` sin perderlo todo por un campo mal escrito: los campos inválidos se descartan y se informan en `issues`
+ * (nunca con el valor, por si alguien pegó algo sensible); el resto se usa igual.
+ */
+const readMeta = (root: string): { meta: TicketMeta | null; issues: string[] } => {
   const file = join(root, 'ticket.json');
-  if (!existsSync(file)) return null;
+  if (!existsSync(file)) return { meta: null, issues: [] };
+  let raw: unknown;
   try {
-    const parsed = ticketMetaSchema.safeParse(JSON.parse(readFileSync(file, 'utf8')));
-    return parsed.success ? parsed.data : null;
+    raw = JSON.parse(readFileSync(file, 'utf8'));
   } catch {
-    return null;
+    return { meta: null, issues: ['El archivo no es un JSON válido (revisá comas, comillas y llaves)'] };
   }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { meta: null, issues: ['El archivo tiene que ser un objeto JSON'] };
+  const parsed = ticketMetaSchema.safeParse(raw);
+  if (parsed.success) return { meta: parsed.data, issues: [] };
+  const invalid = new Set(parsed.error.issues.map((issue) => String(issue.path[0])));
+  const rest = ticketMetaSchema.safeParse(Object.fromEntries(Object.entries(raw).filter(([key]) => !invalid.has(key))));
+  return { meta: rest.success ? rest.data : null, issues: parsed.error.issues.map(describeIssue) };
 };
 
 const classify = (files: string[]): TicketFiles => ({
@@ -113,7 +133,7 @@ const buildDetail = (extraRoot: string, dir: string): TicketDetail => {
   const all: string[] = [];
   walk(root, root, 0, all);
   const files = classify(all);
-  const meta = readMeta(root);
+  const { meta, issues } = readMeta(root);
   const parsed = parseDirName(dir);
   const mtimes = all.map((file) => statSync(join(root, file)).mtimeMs);
   const lastUpdated = mtimes.length ? Math.max(...mtimes) : statSync(root).mtimeMs;
@@ -131,6 +151,7 @@ const buildDetail = (extraRoot: string, dir: string): TicketDetail => {
     docs: files.docs.length,
     images: files.images.length,
     hasMeta: meta !== null,
+    ...(issues.length ? { metaIssues: issues } : {}),
     lastTest: lastTest ? { fecha: lastTest.fecha ?? null, resultado: lastTest.resultado ?? null } : null,
     review,
     meta,

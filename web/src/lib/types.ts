@@ -129,6 +129,8 @@ export interface TicketSummary {
   docs: number;
   images: number;
   hasMeta: boolean;
+  /** Problemas de `ticket.json`: campos descartados o archivo ilegible. */
+  metaIssues?: string[];
   lastTest: { fecha: string | null; resultado: string | null } | null;
   review: string | null;
   testStatus?: TestStatus;

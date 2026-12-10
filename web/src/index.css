@@ -224,3 +224,6 @@
 @keyframes reward-leave { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(14px); } }
 .reward-rise { animation: reward-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 .reward-leave { animation: reward-leave 260ms ease-in both; }
+
+/* Nave destructora: la copia de la pantalla no vuelve a reproducir las animaciones de entrada. */
+.ship-copy > * *, .ship-copy > * { animation: none !important; transition: none !important; }

@@ -11,6 +11,7 @@ import { formatTokens } from '../lib/orchestration';
 import { useGame } from '../lib/rewards/gameStore';
 import { DAY_WRAP_EVENT } from '../lib/rewards/dayWrap';
 import { Mascot } from './Mascot';
+import { ToyBox } from './toys/ToyBox';
 
 /** Cada cuánto se piden los datos (el servidor además los guarda 30 s). */
 const POLL_MS = 60_000;
@@ -108,6 +109,7 @@ export const ActivityBar = () => {
             <span className={cn(data.services.running < data.services.total && 'text-warning')}>{data.services.running}/{data.services.total} servicios</span>
           </Item>
         )}
+        {game.enabled && <ToyBox agentsRunning={agentsRunning} />}
         {dnd.active && <span className="flex shrink-0 items-center gap-1.5 px-1.5" title="No molestar: sin avisos de la esquina"><BellOff className="size-4" aria-hidden />{dnd.label}</span>}
       </div>
     </footer>
