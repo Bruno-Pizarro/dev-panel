@@ -34,7 +34,7 @@ export const JuggleToy = ({ onClose }: { onClose: () => void }) => {
 
   return (
     <>
-      <button ref={ball.node} type="button" onPointerDown={touch} aria-label="Patear la pelota" className="pointer-events-auto fixed left-0 top-0 z-40 touch-none rounded-full border-2 border-gray-800 bg-white text-3xl leading-none shadow-lg" style={{ width: RADIUS * 2, height: RADIUS * 2 }}>⚽</button>
+      <button ref={ball.node} type="button" onPointerDown={touch} aria-label="Patear la pelota" className="pointer-events-auto fixed left-0 top-0 z-40 flex touch-none items-center justify-center rounded-full leading-none drop-shadow-lg" style={{ width: RADIUS * 2, height: RADIUS * 2, fontSize: RADIUS * 2 }}>⚽</button>
       <ToyPanel title="Jueguitos" onClose={onClose}>
         <p className="text-3xl font-bold tabular-nums">{count}</p>
         <p className="text-muted">Récord: {best}. Tocá la pelota antes de que caiga.</p>
