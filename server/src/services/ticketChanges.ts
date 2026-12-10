@@ -268,7 +268,7 @@ export const readFileSignature = async (config: DevPanelConfig, repo: string, pa
   // Solo se consulta el archivo pedido (con la ruta como filtro de git): no hace falta listar todos los cambios del repo.
   const files = scope === 'committed' ? await committedFiles(git, base!, [`:(literal)${path}`]) : await workingFiles(git, [`:(literal)${path}`]);
   const file = files.find((entry) => entry.path === path);
-  if (!file || path === config.envProfiles[repo]?.file) return { ok: false, status: 404, error: 'Ese archivo no figura entre los cambios' };
+  if (!file || (scope === 'working' && path === config.envProfiles[repo]?.file)) return { ok: false, status: 404, error: 'Ese archivo no figura entre los cambios' };
   return { ok: true, signature: file.signature };
 };
 
@@ -307,7 +307,10 @@ export const readFileDiff = async (config: DevPanelConfig, repo: string, path: s
   // Solo se consulta el archivo pedido (con la ruta como filtro de git): no hace falta listar todos los cambios del repo.
   const files = scope === 'committed' ? await committedFiles(git, base!, [`:(literal)${path}`]) : await workingFiles(git, [`:(literal)${path}`]);
   const file = files.find((entry) => entry.path === path);
-  if (!file || path === config.envProfiles[repo]?.file) return { ok: false, status: 404, error: 'Ese archivo no figura entre los cambios' };
+  const managed = path === config.envProfiles[repo]?.file;
+  if (!file || (scope === 'working' && managed)) return { ok: false, status: 404, error: 'Ese archivo no figura entre los cambios' };
+  // Figura en los commits de la rama (p. ej. se sacó de git): se informa y se puede marcar, pero nunca se muestra su contenido.
+  if (managed) return { ok: true, value: { diff: '', truncated: true, reason: 'Archivo de variables de entorno: su contenido no se muestra' } };
   if (file.untracked) return { ok: true, value: { diff: '', truncated: true, reason: 'Archivo nuevo sin commitear: no se muestra su contenido' } };
   if (file.binary) return { ok: true, value: { diff: '', truncated: true, reason: 'Archivo binario' } };
   const args = scope === 'committed' ? ['diff', '--no-renames', `${base}...HEAD`, '--', path] : ['diff', 'HEAD', '--no-renames', '--', path];
