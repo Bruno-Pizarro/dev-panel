@@ -108,6 +108,21 @@ describe('getNotices (se revisa de nuevo pasada la hora)', () => {
     expect(empty.routines).toEqual([]);
   });
 
+  it('encuentra el sprint actual aunque los últimos 50 por id sean de otro año (se piden por las fechas de hoy)', async () => {
+    const future = Array.from({ length: 50 }, (_, index) => ({ id: 35196 - index, subject: `Sprint RRHH Semana 27/12/27 al 31/12/27` }));
+    const dated = (async (url: string) => {
+      const path = url.replace('https://r.example', '');
+      if (path.startsWith('/issues.json?tracker_id=22')) {
+        const onlyToday = path.includes('start_date=') && path.includes('due_date=');
+        return { ok: true, status: 200, json: async () => ({ issues: onlyToday ? [{ id: 33677, subject: 'Sprint Semana 02/11/26 al 06/11/26' }] : future }) };
+      }
+      return (fake as unknown as (u: string) => Promise<unknown>)(url);
+    }) as never;
+    const report = await home.getNotices(config, { refresh: true, hoursLoaded: true }, new Date(2026, 10, 5, 12, 0), { ...deps(), fetcher: dated });
+    expect(report.notices.some((n) => n.kind === 'sprint')).toBe(true);
+    expect(report.errors.map((e) => e.source)).not.toContain('Vencimientos');
+  });
+
   it('sin un sprint actual no se avisan vencimientos y se aclara por qué', async () => {
     const noSprint = (async (url: string) => {
       const path = url.replace('https://r.example', '');
