@@ -370,9 +370,16 @@ export interface CurrentSprint {
 
 /** El sprint de hoy: entre los de esta fecha, el que tiene tickets míos relacionados (si ninguno, el primero). `null` si no hay. */
 export const findCurrentSprint = async (get: Get, credentials: Credentials, fetcher: JsonFetcher, today: string): Promise<CurrentSprint | null> => {
-  const sprints = (await get('/issues.json?tracker_id=22&status_id=*&limit=50&sort=id:desc')) as { issues?: Array<{ id: number; subject?: string }> };
+  // Se piden los sprints que abarcan hoy (por las fechas del ticket): ordenar por id y quedarse con los últimos 50 deja afuera el sprint actual
+  // cuando se cargan de una vez los de todo el año siguiente. Si Redmine no devuelve ninguno (sprints sin fechas cargadas), se cae a la lista general.
+  const listSprints = async (query: string) => {
+    const result = (await get(`/issues.json?tracker_id=22&status_id=*&limit=50&sort=id:desc${query}`)) as { issues?: Array<{ id: number; subject?: string }> };
+    return sprintsOfToday((result.issues ?? []).map((item) => ({ id: item.id, subject: item.subject ?? '' })), today);
+  };
+  let todays = await listSprints(`&start_date=${encodeURIComponent(`<=${today}`)}&due_date=${encodeURIComponent(`>=${today}`)}`);
+  if (!todays.length) todays = await listSprints('');
   let chosen: CurrentSprint | null = null;
-  for (const sprint of sprintsOfToday((sprints.issues ?? []).map((item) => ({ id: item.id, subject: item.subject ?? '' })), today).slice(0, 4)) {
+  for (const sprint of todays.slice(0, 4)) {
     const detail = (await get(`/issues/${sprint.id}.json?include=relations`)) as { issue?: { relations?: Array<{ issue_id: number; issue_to_id: number }> } };
     const ids = [...new Set((detail.issue?.relations ?? []).flatMap((relation) => [relation.issue_id, relation.issue_to_id]).filter((id) => id !== sprint.id))];
     const tickets: RedmineIssue[] = [];
